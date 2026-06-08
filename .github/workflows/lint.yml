@@ -1,0 +1,112 @@
+name: Lint
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  # ──────────────────────────────────────────
+  python-lint:
+    name: Python (ruff)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install ruff
+        run: pip install ruff
+      - name: Run ruff
+        run: ruff check --output-format=github .
+
+  # ──────────────────────────────────────────
+  java-lint:
+    name: Java (checkstyle)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check for Java files
+        id: check-java
+        run: |
+          count=$(find . -name "*.java" | wc -l)
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v4
+        if: steps.check-java.outputs.count > 0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Download Checkstyle
+        if: steps.check-java.outputs.count > 0
+        run: |
+          curl -sSL https://github.com/checkstyle/checkstyle/releases/download/checkstyle-10.17.0/checkstyle-10.17.0-all.jar \
+            -o /tmp/checkstyle.jar
+      - name: Run Checkstyle
+        if: steps.check-java.outputs.count > 0
+        run: |
+          find . -name "*.java" | xargs java -jar /tmp/checkstyle.jar \
+            -c /google_checks.xml || true
+
+  # ──────────────────────────────────────────
+  shell-lint:
+    name: Shell (shellcheck)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install shellcheck
+        run: sudo apt-get install -y shellcheck
+      - name: Run shellcheck
+        run: |
+          find . -name "*.sh" -o -name "*.bash" | while read -r f; do
+            shellcheck --severity=warning "$f"
+          done
+
+  # ──────────────────────────────────────────
+  terraform-lint:
+    name: Terraform (fmt + tflint)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check for Terraform files
+        id: check-tf
+        run: |
+          count=$(find . -name "*.tf" | wc -l)
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+      - uses: hashicorp/setup-terraform@v3
+        if: steps.check-tf.outputs.count > 0
+      - name: Terraform fmt check
+        if: steps.check-tf.outputs.count > 0
+        run: terraform fmt -check -recursive
+      - uses: terraform-linters/setup-tflint@v4
+        if: steps.check-tf.outputs.count > 0
+      - name: Init tflint
+        if: steps.check-tf.outputs.count > 0
+        run: tflint --init
+      - name: Run tflint
+        if: steps.check-tf.outputs.count > 0
+        run: tflint --recursive
+
+  # ──────────────────────────────────────────
+  ansible-lint:
+    name: Ansible (ansible-lint)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check for Ansible files
+        id: check-ansible
+        run: |
+          count=$(find . \( -name "*.yml" -o -name "*.yaml" \) \
+            -path "*/playbooks/*" -o -name "site.yml" -o -name "playbook*.yml" \
+            | wc -l)
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v5
+        if: steps.check-ansible.outputs.count > 0
+        with:
+          python-version: "3.12"
+      - name: Install ansible-lint
+        if: steps.check-ansible.outputs.count > 0
+        run: pip install ansible-lint
+      - name: Run ansible-lint
+        if: steps.check-ansible.outputs.count > 0
+        run: ansible-lint --profile=basic
